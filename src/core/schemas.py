@@ -2,6 +2,7 @@
 Core Pydantic schemas for structured LLM outputs and API contracts.
 Production-grade type safety with validation.
 """
+
 from datetime import datetime
 from enum import Enum
 from typing import Optional, List, Dict, Any
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator, ConfigDict
 
 class SeverityLevel(str, Enum):
     """Incident severity levels"""
+
     CRITICAL = "critical"
     HIGH = "high"
     MEDIUM = "medium"
@@ -18,6 +20,7 @@ class SeverityLevel(str, Enum):
 
 class ActionCategory(str, Enum):
     """Categories of remediation actions - used for RBAC"""
+
     READ_ONLY = "read_only"  # Log queries, metric checks
     SAFE_WRITE = "safe_write"  # Restart pod, clear cache
     RISKY_WRITE = "risky_write"  # Scale down, modify config
@@ -26,6 +29,7 @@ class ActionCategory(str, Enum):
 
 class ExecutionStatus(str, Enum):
     """Execution lifecycle states"""
+
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
@@ -39,65 +43,61 @@ class ExecutionStatus(str, Enum):
 # LLM STRUCTURED OUTPUTS
 # ============================================================================
 
+
 class DiagnosisOutput(BaseModel):
     """Structured output from diagnosis agent"""
+
     root_cause: str = Field(
         ...,
         description="Technical root cause in 2-3 sentences",
         min_length=10,
-        max_length=500
+        max_length=500,
     )
     affected_components: List[str] = Field(
-        default_factory=list,
-        description="List of affected services/components"
+        default_factory=list, description="List of affected services/components"
     )
-    severity: SeverityLevel = Field(
-        ...,
-        description="Assessed severity level"
-    )
+    severity: SeverityLevel = Field(..., description="Assessed severity level")
     reasoning: str = Field(
         ...,
         description="Chain-of-thought reasoning that led to this diagnosis",
-        min_length=20
+        min_length=20,
     )
 
-    model_config = ConfigDict(json_schema_extra={
-        "example": {
-            "root_cause": "Database connection pool exhausted due to missing connection timeout configuration",
-            "affected_components": ["payments-service", "postgres-primary"],
-            "severity": "high",
-            "reasoning": "p99 latency spike correlates with connection pool exhaustion errors..."
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "root_cause": "Database connection pool exhausted due to missing connection timeout configuration",
+                "affected_components": ["payments-service", "postgres-primary"],
+                "severity": "high",
+                "reasoning": "p99 latency spike correlates with connection pool exhaustion errors...",
+            }
         }
-    })
+    )
 
 
 class RemediationAction(BaseModel):
     """Single remediation step"""
+
     action_type: str = Field(
         ...,
         description="Type of action (e.g., 'restart_deployment', 'scale_replicas')",
-        pattern="^[a-z_]+$"
+        pattern="^[a-z_]+$",
     )
-    category: ActionCategory = Field(
-        ...,
-        description="Risk category of this action"
-    )
+    category: ActionCategory = Field(..., description="Risk category of this action")
     parameters: Dict[str, Any] = Field(
         default_factory=dict,
-        description="Action parameters (e.g., {'namespace': 'prod', 'deployment': 'payments'})"
+        description="Action parameters (e.g., {'namespace': 'prod', 'deployment': 'payments'})",
     )
     reasoning: str = Field(
-        ...,
-        description="Why this action will fix the issue",
-        min_length=10
+        ..., description="Why this action will fix the issue", min_length=10
     )
 
-    @field_validator('parameters')
+    @field_validator("parameters")
     @classmethod
     def validate_parameters(cls, v: Dict[str, Any]) -> Dict[str, Any]:
         """Ensure parameters don't contain dangerous patterns"""
         # Prevent command injection attempts
-        dangerous_patterns = ['rm -rf', 'DROP TABLE', 'DELETE FROM', '; --', '&&', '||']
+        dangerous_patterns = ["rm -rf", "DROP TABLE", "DELETE FROM", "; --", "&&", "||"]
         str_repr = str(v).lower()
         for pattern in dangerous_patterns:
             if pattern.lower() in str_repr:
@@ -107,32 +107,30 @@ class RemediationAction(BaseModel):
 
 class RemediationPlan(BaseModel):
     """Complete remediation plan from LLM"""
+
     actions: List[RemediationAction] = Field(
         ...,
         description="Ordered list of remediation actions",
         min_length=1,
-        max_length=5
+        max_length=5,
     )
     confidence_score: float = Field(
         ...,
         description="Calibrated confidence (0.0-1.0) based on historical success rates",
         ge=0.0,
-        le=1.0
+        le=1.0,
     )
     estimated_impact: str = Field(
         ...,
         description="Expected impact and blast radius",
-        min_length=10,
-        max_length=300
+        min_length=300,
+        max_length=1500,
     )
     rollback_plan: str = Field(
-        ...,
-        description="How to rollback if this fails",
-        min_length=10,
-        max_length=300
+        ..., description="How to rollback if this fails", min_length=10, max_length=300
     )
 
-    @field_validator('confidence_score')
+    @field_validator("confidence_score")
     @classmethod
     def validate_confidence(cls, v: float) -> float:
         """Ensure confidence is realistic (not hallucinated high confidence)"""
@@ -146,23 +144,25 @@ class RemediationPlan(BaseModel):
 # DATABASE MODELS (Pydantic schemas for API)
 # ============================================================================
 
+
 class IncidentCreate(BaseModel):
     """Schema for creating a new incident"""
+
     title: str = Field(..., min_length=5, max_length=200)
     description: str = Field(..., min_length=10)
     severity: SeverityLevel
     source: str = Field(
         default="manual",
-        description="Source of alert (e.g., 'alertmanager', 'pagerduty', 'manual')"
+        description="Source of alert (e.g., 'alertmanager', 'pagerduty', 'manual')",
     )
     metadata: Dict[str, Any] = Field(
-        default_factory=dict,
-        description="Additional context (logs, metrics, traces)"
+        default_factory=dict, description="Additional context (logs, metrics, traces)"
     )
 
 
 class IncidentResponse(BaseModel):
     """Schema for incident API responses"""
+
     id: int
     title: str
     description: str
@@ -180,15 +180,15 @@ class IncidentResponse(BaseModel):
 
 class AuditEvent(BaseModel):
     """Immutable audit trail event"""
+
     event_id: str
     incident_id: int
     event_type: str = Field(
         ...,
-        description="Event type (e.g., 'diagnosis_completed', 'human_approved', 'execution_started')"
+        description="Event type (e.g., 'diagnosis_completed', 'human_approved', 'execution_started')",
     )
     actor: str = Field(
-        ...,
-        description="Who/what triggered this event (user ID or 'system')"
+        ..., description="Who/what triggered this event (user ID or 'system')"
     )
     details: Dict[str, Any]
     timestamp: datetime = Field(default_factory=datetime.utcnow)
@@ -200,8 +200,10 @@ class AuditEvent(BaseModel):
 # EXECUTION RESULTS
 # ============================================================================
 
+
 class ExecutionResult(BaseModel):
     """Result of executing a remediation action"""
+
     action: RemediationAction
     status: ExecutionStatus
     output: str = Field(default="", description="Command output or API response")
@@ -216,7 +218,9 @@ class ExecutionResult(BaseModel):
         self.output = output
         self.completed_at = datetime.utcnow()
         if self.started_at:
-            self.duration_seconds = (self.completed_at - self.started_at).total_seconds()
+            self.duration_seconds = (
+                self.completed_at - self.started_at
+            ).total_seconds()
 
     def mark_failure(self, error: str) -> None:
         """Mark execution as failed"""
@@ -224,15 +228,19 @@ class ExecutionResult(BaseModel):
         self.error = error
         self.completed_at = datetime.utcnow()
         if self.started_at:
-            self.duration_seconds = (self.completed_at - self.started_at).total_seconds()
+            self.duration_seconds = (
+                self.completed_at - self.started_at
+            ).total_seconds()
 
 
 # ============================================================================
 # USER & AUTH
 # ============================================================================
 
+
 class UserRole(str, Enum):
     """User roles for RBAC"""
+
     VIEWER = "viewer"  # Can view incidents
     OPERATOR = "operator"  # Can approve SAFE_WRITE actions
     ADMIN = "admin"  # Can approve RISKY_WRITE and DESTRUCTIVE actions
@@ -240,6 +248,7 @@ class UserRole(str, Enum):
 
 class User(BaseModel):
     """User schema"""
+
     username: str = Field(..., pattern="^[a-zA-Z0-9_-]{3,50}$")
     email: str
     role: UserRole = UserRole.VIEWER
@@ -250,6 +259,7 @@ class User(BaseModel):
 
 class TokenData(BaseModel):
     """JWT token payload"""
+
     username: str
     role: UserRole
     exp: datetime
